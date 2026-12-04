@@ -130,6 +130,11 @@ type ViewDiff struct {
 	Comment     *StringChange
 	Recreate    bool
 
+	// New is the target spec. ClickHouse supports MODIFY QUERY only on
+	// materialized views, so a plain view's query change is applied with a
+	// CREATE OR REPLACE VIEW rendered from it.
+	New *ViewSpec
+
 	// RecreateChanged names the attributes that forced Recreate, in a fixed
 	// order, so consumers can report which one moved.
 	RecreateChanged []string
@@ -717,6 +722,8 @@ func diffView(from, to *ViewSpec) ViewDiff {
 	if from.Query != to.Query {
 		q1, q2 := from.Query, to.Query
 		vd.QueryChange = &StringChange{Old: &q1, New: &q2}
+		n := *to
+		vd.New = &n
 	}
 	if !reflect.DeepEqual(from.Comment, to.Comment) {
 		vd.Comment = &StringChange{Old: from.Comment, New: to.Comment}
