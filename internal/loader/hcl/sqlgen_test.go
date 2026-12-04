@@ -1147,7 +1147,9 @@ func TestSQLGen_DropPlainView(t *testing.T) {
 	assert.Equal(t, "DROP VIEW posthog.old_v", got.Statements[0])
 }
 
-func TestSQLGen_AlterView_ModifyQuery(t *testing.T) {
+// ClickHouse rejects MODIFY QUERY on a plain view (issue #252), so a query
+// change replaces the view.
+func TestSQLGen_AlterView_QueryChangeReplacesView(t *testing.T) {
 	cs := ChangeSet{Databases: []DatabaseChange{{
 		Database: "posthog",
 		AlterViews: []ViewDiff{{
@@ -1157,7 +1159,47 @@ func TestSQLGen_AlterView_ModifyQuery(t *testing.T) {
 	}}}
 	got := GenerateSQL(cs)
 	require.Len(t, got.Statements, 1)
-	assert.Equal(t, "ALTER TABLE posthog.v MODIFY QUERY SELECT 2", got.Statements[0])
+	assert.Equal(t, "CREATE OR REPLACE VIEW posthog.v AS SELECT 2", got.Statements[0])
+	require.Len(t, got.Ops, 1)
+	assert.Equal(t, OpCreate, got.Ops[0].Kind)
+	assert.NotContains(t, got.Statements[0], "MODIFY QUERY")
+}
+
+// The replacement is rendered from the desired spec, so it keeps the view's
+// aliases, definer, SQL SECURITY and comment, and a comment change made in
+// the same diff needs no separate ALTER.
+func TestSQLGen_AlterView_QueryChangeKeepsFullDefinition(t *testing.T) {
+	from := ViewSpec{
+		Name:          "v",
+		Query:         "SELECT team_id, count() AS n FROM events GROUP BY team_id",
+		ColumnAliases: []string{"team_id", "n"},
+		SQLSecurity:   ptr("definer"),
+		Definer:       ptr("alice"),
+		Comment:       ptr("old"),
+	}
+	to := from
+	to.Query = "SELECT team_id, uniq(person_id) AS n FROM events GROUP BY team_id"
+	to.Comment = ptr("team-level")
+
+	vd := diffView(&from, &to)
+	require.NotNil(t, vd.QueryChange)
+	got := GenerateSQL(ChangeSet{Databases: []DatabaseChange{{Database: "posthog", AlterViews: []ViewDiff{vd}}}})
+	require.Len(t, got.Statements, 1)
+	assert.Equal(t,
+		`CREATE OR REPLACE VIEW posthog.v (team_id, n) DEFINER = alice SQL SECURITY DEFINER AS SELECT team_id, uniq(person_id) AS n FROM events GROUP BY team_id COMMENT 'team-level'`,
+		got.Statements[0])
+}
+
+// A comment-only change still uses the in-place ALTER.
+func TestSQLGen_AlterView_CommentOnlyStaysAlter(t *testing.T) {
+	from := ViewSpec{Name: "v", Query: "SELECT 1", Comment: ptr("old")}
+	to := from
+	to.Comment = ptr("new")
+	vd := diffView(&from, &to)
+	got := GenerateSQL(ChangeSet{Databases: []DatabaseChange{{Database: "posthog", AlterViews: []ViewDiff{vd}}}})
+	require.Len(t, got.Statements, 1)
+	assert.Contains(t, got.Statements[0], "ALTER TABLE posthog.v")
+	assert.NotContains(t, got.Statements[0], "CREATE OR REPLACE")
 }
 
 func TestSQLGen_AlterView_ModifyComment(t *testing.T) {

@@ -214,8 +214,14 @@ func GenerateSQL(cs ChangeSet) GeneratedSQL {
 				})
 				continue
 			}
+			// ClickHouse rejects MODIFY QUERY on a plain view ("Alter of type
+			// 'MODIFY_QUERY' is not supported by storage View"), so a query
+			// change replaces the view. The replacement carries the desired
+			// comment, so no separate comment change is emitted. The op kind
+			// is OpCreate because that is the verb of the statement.
 			if vd.QueryChange != nil && vd.QueryChange.New != nil {
-				emit(OpAlter, KindView, dc.Database, vd.Name, modifyQuerySQL(dc.Database, vd.Name, *vd.QueryChange.New))
+				emit(OpCreate, KindView, dc.Database, vd.Name, createOrReplaceViewSQL(dc.Database, viewReplacementSpec(vd)))
+				continue
 			}
 			if vd.Comment != nil && vd.Comment.New != nil {
 				emit(OpAlter, KindView, dc.Database, vd.Name, modifyCommentSQL(dc.Database, vd.Name, *vd.Comment.New))
@@ -604,8 +610,8 @@ func createMaterializedViewSQL(database string, mv MaterializedViewSpec) string 
 	return b.String()
 }
 
-// modifyQuerySQL renders an in-place query update for a materialized view
-// or plain view (the syntax is identical: ALTER TABLE ... MODIFY QUERY).
+// modifyQuerySQL renders an in-place query update for a materialized view.
+// Plain views don't support MODIFY QUERY; see createOrReplaceViewSQL.
 func modifyQuerySQL(database, name, query string) string {
 	return fmt.Sprintf("ALTER TABLE %s.%s MODIFY QUERY %s", database, name, query)
 }
@@ -674,8 +680,32 @@ func nextUnionBranch(sq *chparser.SelectQuery) *chparser.SelectQuery {
 }
 
 func createViewSQL(database string, v ViewSpec) string {
+	return renderViewSQL("CREATE VIEW", database, v)
+}
+
+// createOrReplaceViewSQL renders the full definition of a view as CREATE OR
+// REPLACE VIEW, which swaps the view in one statement.
+func createOrReplaceViewSQL(database string, v ViewSpec) string {
+	return renderViewSQL("CREATE OR REPLACE VIEW", database, v)
+}
+
+// viewReplacementSpec returns the spec a query change replaces the view
+// with: the diff's target spec, or, for a hand-built diff without one, a
+// spec with the new query and comment.
+func viewReplacementSpec(vd ViewDiff) ViewSpec {
+	if vd.New != nil {
+		return *vd.New
+	}
+	v := ViewSpec{Name: vd.Name, Query: *vd.QueryChange.New}
+	if vd.Comment != nil {
+		v.Comment = vd.Comment.New
+	}
+	return v
+}
+
+func renderViewSQL(verb, database string, v ViewSpec) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "CREATE VIEW %s.%s", database, v.Name)
+	fmt.Fprintf(&b, "%s %s.%s", verb, database, v.Name)
 	if v.Cluster != nil {
 		fmt.Fprintf(&b, " ON CLUSTER %s", *v.Cluster)
 	}
