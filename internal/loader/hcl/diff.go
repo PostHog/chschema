@@ -49,8 +49,22 @@ type RawChange struct {
 
 // IsUnsafe reports whether recreating the object risks data loss. Only a
 // table holds rows on disk; recreating a view/dictionary/materialized_view is
-// not destructive.
-func (rc RawChange) IsUnsafe() bool { return rc.Kind == "table" }
+// not destructive, and neither is replacing a proxy table (ReplaceInPlace).
+func (rc RawChange) IsUnsafe() bool { return rc.Kind == "table" && !rc.ReplaceInPlace() }
+
+// ReplaceInPlace reports whether a changed raw table reconciles with a single
+// CREATE OR REPLACE TABLE instead of DROP + CREATE: both the old and the new
+// engine are proxies holding no local data (MySQL, MongoDB, …). Replacing is
+// atomic and, unlike a DROP, is not blocked by dependents such as a
+// dictionary reading from the table (#255). A change into or out of a
+// data-holding engine stays unsafe.
+func (rc RawChange) ReplaceInPlace() bool {
+	if rc.Kind != "table" || !isProxyTableEngine(rc.OldSQL) || !isProxyTableEngine(rc.NewSQL) {
+		return false
+	}
+	_, ok := createOrReplaceRawTableSQL(rc.NewSQL)
+	return ok
+}
 
 // DictionaryDiff describes a change to a dictionary. ClickHouse has no useful
 // in-place ALTER DICTIONARY, so a change is normally materialized as CREATE OR
