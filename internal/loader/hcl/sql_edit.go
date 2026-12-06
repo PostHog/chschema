@@ -583,7 +583,7 @@ func mergeModifiedColumn(old ColumnSpec, def *chparser.ColumnDef) ColumnSpec {
 	out := old
 	out.Type = mod.Type
 	out.Nullable = false // an explicit type replaces any nullable wrapping
-	if mod.Default != nil || mod.Materialized != nil || mod.Ephemeral != nil || mod.Alias != nil || def.IsEphemeral {
+	if mod.Default != nil || mod.Materialized != nil || mod.Ephemeral != nil || mod.Alias != nil {
 		out.Default, out.Materialized, out.Ephemeral, out.Alias = mod.Default, mod.Materialized, mod.Ephemeral, mod.Alias
 	}
 	if mod.Comment != nil {

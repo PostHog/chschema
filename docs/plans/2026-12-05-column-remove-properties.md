@@ -58,10 +58,16 @@ replaced when specified and kept otherwise.
   Upstream parser issue.
 - Round-trip test: sqlgen DDL replayed through sql2hcl reproduces the target.
 
-## Found, not fixed here
+## Introspection drops EPHEMERAL (same PR, own commit)
 
-`columnFromAST` ignores `ColumnDef.IsEphemeral`/`EphemeralExpr`: introspection
-records an `EPHEMERAL` column as a plain one. Separate fix.
+Found while doing the above: `columnFromAST` ignored
+`ColumnDef.IsEphemeral`/`EphemeralExpr`, so introspection recorded an
+`EPHEMERAL` column as a plain one. A regression from the parser bump to
+v1.1.1 (#251): the parser used to reject bare `EPHEMERAL` (introspection
+failed loudly, and the `Column_Ephemeral` round-trip case was
+`skipIntrospect`); it now parses it into fields nobody read, so the loss
+became silent. Fix: map both fields (bare ⇒ `""`), un-skip the live case,
+add a parser-level unit test.
 
 ## Status
 

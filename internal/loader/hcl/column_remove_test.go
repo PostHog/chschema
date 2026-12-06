@@ -137,6 +137,16 @@ func TestApplySQL_ModifyColumnKeepsOmittedProperties(t *testing.T) {
 		assert.Nil(t, c.Default)
 		assert.Equal(t, "'m'", *c.Materialized)
 	})
+	t.Run("ephemeral replaces the default-kind slot", func(t *testing.T) {
+		s := richSchema()
+		_, err := ApplySQL(s, `ALTER TABLE db.events MODIFY COLUMN name String EPHEMERAL 'e'`, "", false)
+		require.NoError(t, err)
+		c := nameColumn(t, s)
+		assert.Nil(t, c.Default)
+		require.NotNil(t, c.Ephemeral)
+		assert.Equal(t, "'e'", *c.Ephemeral)
+		assert.Equal(t, "hi", *c.Comment)
+	})
 	t.Run("explicit type clears nullable wrapping", func(t *testing.T) {
 		s := baseSchema()
 		s.Databases[0].Tables[0].Columns[1].Nullable = true
