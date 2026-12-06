@@ -116,7 +116,9 @@ The `justfile` has the full recipe list.
   `sample_by`, `ttl`, `settings`, `comment`, `cluster`
 - ✅ `column` blocks: `nullable`, `default` / `materialized` /
   `ephemeral` / `alias` (mutually exclusive), `codec`, `ttl`,
-  `comment`, `renamed_from` (drives `RENAME COLUMN` in the diff)
+  `comment`, `renamed_from` (drives `RENAME COLUMN` in the diff); removing
+  `codec`/`comment`/`ttl`/`default` emits `MODIFY COLUMN x REMOVE …`, since
+  ClickHouse's `MODIFY COLUMN x T` keeps omitted properties (#254)
 - ✅ `index` blocks; adding an index to an existing table also generates a
   `MATERIALIZE INDEX` marked manual (`-- MANUAL:` in `diff -sql`,
   `"manual": true` in JSON/plan) — heavy mutations are operator-run, never
@@ -237,7 +239,9 @@ The `justfile` has the full recipe list.
   reusing the introspection AST builders (`upsertObjectFromStmt`) and the
   `ApplySQL` engine in `internal/loader/hcl/sql_edit.go`
 - ✅ `CREATE TABLE/MV/VIEW/DICTIONARY` (add or replace by name); `ALTER TABLE`
-  add/drop/modify/rename column, add/drop index, modify/remove TTL,
+  add/drop/modify/rename column (`MODIFY COLUMN` keeps omitted properties and
+  supports `REMOVE <prop>`, matching ClickHouse and sqlgen; type-less form
+  rejected — parser limitation), add/drop index, modify/remove TTL,
   modify/reset setting; `ALTER TABLE <mv> MODIFY QUERY`; `DROP …`; `RENAME TABLE`
 - ✅ `-left` (layer stack: dirs or `.hcl` files), `-in` (file/stdin), `-out` (stdout/file/dir),
   `-database` (default DB for unqualified names), `-allow-raw` (capture

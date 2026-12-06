@@ -614,6 +614,15 @@ func columnFromAST(c *chparser.ColumnDef) ColumnSpec {
 		s := formatNode(c.MaterializedExpr)
 		out.Materialized = &s
 	}
+	if c.IsEphemeral {
+		// Bare EPHEMERAL is the empty string, matching the HCL spelling
+		// `ephemeral = ""`.
+		s := ""
+		if c.EphemeralExpr != nil {
+			s = formatNode(c.EphemeralExpr)
+		}
+		out.Ephemeral = &s
+	}
 	if c.AliasExpr != nil {
 		s := formatNode(c.AliasExpr)
 		out.Alias = &s

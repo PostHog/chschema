@@ -49,7 +49,7 @@ type createTableCase struct {
 	// skipIntrospect skips the case in the round-trip introspection test
 	// when the upstream ClickHouse SQL parser (orian/clickhouse-sql-parser)
 	// can't parse the create_table_query CH produces. Currently:
-	// bare EPHEMERAL (no expression) and CONSTRAINT … ASSUME.
+	// CONSTRAINT … ASSUME.
 	skipIntrospect bool
 }
 
@@ -129,8 +129,7 @@ var createTableCases = []createTableCase{
     order_by = ["id"]
   }
 }`,
-		wantContains:   []string{"unhexed String EPHEMERAL"},
-		skipIntrospect: true, // parser library rejects bare EPHEMERAL
+		wantContains: []string{"unhexed String EPHEMERAL"},
 	},
 
 	// Docs: "ALIAS".
