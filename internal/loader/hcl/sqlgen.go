@@ -871,7 +871,7 @@ func alterTableSQL(database string, td TableDiff) string {
 		if c.IsUnsafe() {
 			continue
 		}
-		ops = append(ops, "MODIFY COLUMN "+columnDefSQL(c.New))
+		ops = append(ops, columnModifyOps(c)...)
 	}
 	for _, n := range td.DropIndexes {
 		ops = append(ops, fmt.Sprintf("DROP INDEX %s", n))
@@ -933,6 +933,48 @@ func alterTableSQL(database string, td TableDiff) string {
 //
 // Nullable expansion happens here: `nullable = true` wraps the type in
 // Nullable(...), unless the type is already a Nullable(...).
+// columnModifyOps renders the ALTER clauses for one in-place column change.
+//
+// ClickHouse's `MODIFY COLUMN name T` keeps every property the clause omits —
+// DEFAULT, COMMENT, CODEC and TTL all survive it — so dropping one of them
+// needs an explicit `MODIFY COLUMN name REMOVE <prop>` (#254). REMOVE is
+// validated against the pre-ALTER column and errors when the property is
+// absent, so it is only emitted when the old side has it. The full
+// `MODIFY COLUMN <def>` is emitted only when something besides those
+// removals changed; both forms combine in one ALTER.
+//
+// MATERIALIZED / ALIAS / EPHEMERAL removal is a storage-class switch, filtered
+// out as unsafe before this is called.
+func columnModifyOps(c ColumnChange) []string {
+	var removes []string
+	rest := c.Old
+	if c.Old.Default != nil && columnKind(c.New) == "plain" {
+		removes = append(removes, "DEFAULT")
+		rest.Default = nil
+	}
+	if c.Old.Comment != nil && c.New.Comment == nil {
+		removes = append(removes, "COMMENT")
+		rest.Comment = nil
+	}
+	if c.Old.Codec != nil && c.New.Codec == nil {
+		removes = append(removes, "CODEC")
+		rest.Codec = nil
+	}
+	if c.Old.TTL != nil && c.New.TTL == nil {
+		removes = append(removes, "TTL")
+		rest.TTL = nil
+	}
+
+	var ops []string
+	if !columnsEqual(rest, c.New) {
+		ops = append(ops, "MODIFY COLUMN "+columnDefSQL(c.New))
+	}
+	for _, prop := range removes {
+		ops = append(ops, fmt.Sprintf("MODIFY COLUMN %s REMOVE %s", c.New.Name, prop))
+	}
+	return ops
+}
+
 func columnDefSQL(c ColumnSpec) string {
 	var sb strings.Builder
 	sb.WriteString(c.Name)

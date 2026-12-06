@@ -116,7 +116,9 @@ The `justfile` has the full recipe list.
   `sample_by`, `ttl`, `settings`, `comment`, `cluster`
 - ✅ `column` blocks: `nullable`, `default` / `materialized` /
   `ephemeral` / `alias` (mutually exclusive), `codec`, `ttl`,
-  `comment`, `renamed_from` (drives `RENAME COLUMN` in the diff)
+  `comment`, `renamed_from` (drives `RENAME COLUMN` in the diff); removing
+  `codec`/`comment`/`ttl`/`default` emits `MODIFY COLUMN x REMOVE …`, since
+  ClickHouse's `MODIFY COLUMN x T` keeps omitted properties (#254)
 - ✅ `index` blocks; adding an index to an existing table also generates a
   `MATERIALIZE INDEX` marked manual (`-- MANUAL:` in `diff -sql`,
   `"manual": true` in JSON/plan) — heavy mutations are operator-run, never

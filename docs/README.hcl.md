@@ -120,6 +120,14 @@ column "name" {
 of `default`, `materialized`, `ephemeral`, or `alias`; it may also carry
 `codec`, `ttl`, `comment`, and `renamed_from`.
 
+**Changing an existing column** emits `MODIFY COLUMN <full definition>`. Because
+ClickHouse's `MODIFY COLUMN` keeps every property the clause omits, removing
+`codec`, `comment`, `ttl`, or `default` (to a plain column) instead emits
+`MODIFY COLUMN <name> REMOVE CODEC|COMMENT|TTL|DEFAULT` — alone for a pure
+removal, or after the full `MODIFY COLUMN` in the same `ALTER` when something
+else changed too. Switching into or out of `materialized` / `alias` /
+`ephemeral` is data-affecting and flagged `-- UNSAFE`.
+
 ### Type canonicalization
 
 `type` is parsed and re-rendered to one canonical form on both load and
