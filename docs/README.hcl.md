@@ -1265,7 +1265,9 @@ An object with an unsafe change carries `unsafe: true` and `unsafe_reason`, and
 may have **no** operations at all: an in-place-impossible change (ORDER BY,
 engine, a raw table recreate) is reported, never auto-emitted. Raw blocks also
 carry `raw_kind` (`table`/`view`/`dictionary`/…) — only a raw *table* holds rows,
-so its DROP+CREATE is the destructive one.
+so its DROP+CREATE is the destructive one (a proxy-engine table such as
+`MySQL(…)` is instead replaced in place with `CREATE OR REPLACE TABLE` and is not
+unsafe).
 
 ### `field` vocabulary
 
@@ -1510,6 +1512,25 @@ SQL
   `materialized_view` is lossless; recreating a **`table` is flagged
   `-- UNSAFE`** (it destroys on-disk data) and the destructive DDL is *not*
   auto-generated — you must apply it by hand.
+  - **Exception — proxy tables.** When the old *and* new engine both hold no
+    local data (`MySQL`, `MongoDB`, `PostgreSQL`, `ODBC`, `JDBC`, `Redis`,
+    `URL`, `S3`, `AzureBlobStorage`, `HDFS`, `Merge`, `Dictionary`), the change
+    is safe and emitted as one atomic `CREATE OR REPLACE TABLE` (any
+    `IF NOT EXISTS` is dropped). Unlike `DROP` + `CREATE`, this is not blocked
+    by dependents such as a dictionary reading from the table. A change into or
+    out of a data-holding engine stays `-- UNSAFE`. `CREATE OR REPLACE TABLE`
+    requires an `Atomic` database (the default).
+  - **Known gap — secrets.** ClickHouse redacts an inline engine credential
+    in a live table's DDL to `[HIDDEN]` (`MySQL(…, 'user', '[HIDDEN]')`, the
+    S3 secret key, …). Raw blocks compare as plain text, with none of the
+    redaction-aware rules dictionaries and named collections get, so an
+    authored proxy table with a real password differs from the live one on
+    every run and re-emits its `CREATE OR REPLACE TABLE`; and the diff output
+    prints the authored raw SQL, password included. A statement carrying
+    `[HIDDEN]` is never emitted. Until this is addressed, keep credentials out
+    of the DDL with the named-collection form —
+    `ENGINE = MySQL(my_collection, table = 't')` — which ClickHouse shows
+    unredacted and which carries no secret.
 - **Validation** runs no outgoing dependency checks on raw objects (their SQL
   is opaque), but a declared `raw` block *does* satisfy references to it — a
   real materialized view's `to_table` or a Distributed table's `remote_table`

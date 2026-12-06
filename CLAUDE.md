@@ -187,7 +187,10 @@ The `justfile` has the full recipe list.
 - ✅ `raw "<kind>" "<name>"` escape-hatch blocks: opaque CREATE DDL stored
   verbatim for objects the parser/HCL model can't express. Diffed as text,
   recreated (DROP+CREATE) on change; a `table`-kind change is flagged
-  `-- UNSAFE`. `introspect`/`dump-cluster` are strict by default and capture
+  `-- UNSAFE` — except when old and new engine are both data-less proxies
+  (`MySQL`, `MongoDB`, `PostgreSQL`, `URL`, `S3`, …): then one atomic
+  `CREATE OR REPLACE TABLE`, which dependents (a dictionary reading the proxy)
+  don't block (#255). `introspect`/`dump-cluster` are strict by default and capture
   raw blocks only with `-allow-raw`.
 
 ### Introspection & Dumping
@@ -356,6 +359,11 @@ the same constructor. See `docs/plans/2026-08-09-cloud-sharedmergetree.md`.
 ### Not Yet Supported
 - ❌ Inner-engine MVs, `REFRESH` MVs, window views
 - ❌ Distributed `policy_name` parameter (silently dropped on introspect)
+- ❌ Raw proxy tables (`MySQL(…)`, `MongoDB(…)`, …) with an inline credential:
+  raw blocks compare as text with no `[HIDDEN]` awareness, so HCL ↔ live
+  drifts forever and the diff prints the authored password. Known gap (#255
+  follow-up, design in `docs/plans/2026-12-05-raw-proxy-table-replace.md` §7);
+  use the named-collection engine form instead
 
 ## Configuration
 

@@ -243,11 +243,18 @@ func GenerateSQL(cs ChangeSet) GeneratedSQL {
 	}
 	// Raw recreates: a raw object is opaque, so the only reconciliation is
 	// DROP + CREATE. For a table this destroys on-disk data, so it is flagged
-	// unsafe and the destructive DDL is NOT auto-emitted (manual review). For
-	// a view/dictionary/materialized_view the recreate is lossless and emitted
-	// as adjacent DROP + CREATE statements.
+	// unsafe and the destructive DDL is NOT auto-emitted (manual review) —
+	// except a proxy table (MySQL, MongoDB, …), which holds no data and is
+	// replaced atomically with CREATE OR REPLACE TABLE, keeping dependents
+	// intact (#255). For a view/dictionary/materialized_view the recreate is
+	// lossless and emitted as adjacent DROP + CREATE statements.
 	for _, dc := range cs.Databases {
 		for _, rc := range dc.AlterRaws {
+			if rc.ReplaceInPlace() {
+				stmt, _ := createOrReplaceRawTableSQL(rc.NewSQL)
+				emit(OpCreate, KindRaw, dc.Database, rc.Name, stmt)
+				continue
+			}
 			if rc.IsUnsafe() {
 				out.Unsafe = append(out.Unsafe, UnsafeChange{
 					Database: dc.Database, Table: rc.Name,
