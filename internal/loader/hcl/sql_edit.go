@@ -141,18 +141,21 @@ func applyAlterClause(t *TableSpec, clause chparser.AlterTableClause) error {
 		}
 		insertColumnAfter(t, col, after)
 	case *chparser.AlterTableModifyColumn:
-		if c.RemovePropertyType != nil {
-			return fmt.Errorf("MODIFY COLUMN %s REMOVE …: not a representable declarative change", identName(c.Column.Name))
-		}
-		col := columnFromAST(c.Column)
-		idx := findColumn(t, col.Name)
+		name := identName(c.Column.Name)
+		idx := findColumn(t, name)
 		if idx < 0 {
 			if c.IfExists {
 				return nil
 			}
-			return fmt.Errorf("MODIFY COLUMN %q: no such column", col.Name)
+			return fmt.Errorf("MODIFY COLUMN %q: no such column", name)
 		}
-		t.Columns[idx] = col
+		if c.RemovePropertyType != nil {
+			return removeColumnProperty(&t.Columns[idx], formatNode(c.RemovePropertyType.PropertyType))
+		}
+		if err := rejectTypelessModifyColumn(c.Column); err != nil {
+			return err
+		}
+		t.Columns[idx] = mergeModifiedColumn(t.Columns[idx], c.Column)
 	case *chparser.AlterTableDropColumn:
 		name := identName(c.ColumnName)
 		idx := findColumn(t, name)
@@ -567,4 +570,83 @@ func insertColumnAfter(t *TableSpec, col ColumnSpec, after string) {
 		}
 	}
 	t.Columns = append(t.Columns, col)
+}
+
+// mergeModifiedColumn applies `MODIFY COLUMN <def>` to an existing column the
+// way ClickHouse does: the type is replaced, and each of the default-kind slot
+// (DEFAULT / MATERIALIZED / EPHEMERAL / ALIAS), COMMENT, CODEC and TTL is
+// replaced when the clause specifies it and kept otherwise. Replacing the
+// column wholesale would drop properties the cluster keeps, so the emitted HCL
+// would diverge from the cluster (#254).
+func mergeModifiedColumn(old ColumnSpec, def *chparser.ColumnDef) ColumnSpec {
+	mod := columnFromAST(def)
+	out := old
+	out.Type = mod.Type
+	out.Nullable = false // an explicit type replaces any nullable wrapping
+	if mod.Default != nil || mod.Materialized != nil || mod.Ephemeral != nil || mod.Alias != nil || def.IsEphemeral {
+		out.Default, out.Materialized, out.Ephemeral, out.Alias = mod.Default, mod.Materialized, mod.Ephemeral, mod.Alias
+	}
+	if mod.Comment != nil {
+		out.Comment = mod.Comment
+	}
+	if mod.Codec != nil {
+		out.Codec = mod.Codec
+	}
+	if mod.TTL != nil {
+		out.TTL = mod.TTL
+	}
+	return out
+}
+
+// columnClauseKeywords start a column clause, never a type name. The SQL
+// parser does not support a type-less `MODIFY COLUMN x CODEC(…)` (valid
+// ClickHouse) and reads the clause as the type instead; such a column would be
+// recorded with the type "CODEC(LZ4)".
+var columnClauseKeywords = []string{"DEFAULT", "MATERIALIZED", "EPHEMERAL", "ALIAS", "COMMENT", "CODEC", "TTL", "SETTINGS"}
+
+// rejectTypelessModifyColumn fails a MODIFY COLUMN without a column type
+// rather than recording a clause keyword as the type.
+func rejectTypelessModifyColumn(def *chparser.ColumnDef) error {
+	name := identName(def.Name)
+	if def.Type == nil {
+		return fmt.Errorf("MODIFY COLUMN %s: a column type is required; repeat the current type", name)
+	}
+	typ := strings.ToUpper(strings.TrimSpace(formatNode(def.Type)))
+	for _, kw := range columnClauseKeywords {
+		if typ == kw || strings.HasPrefix(typ, kw+"(") || strings.HasPrefix(typ, kw+" ") {
+			return fmt.Errorf("MODIFY COLUMN %s %s…: a column type is required; repeat the current type", name, kw)
+		}
+	}
+	return nil
+}
+
+// removeColumnProperty applies `MODIFY COLUMN x REMOVE <prop>` by clearing the
+// matching field. Like ClickHouse, removing a property the column does not
+// have is an error. Column SETTINGS are not modelled in HCL.
+func removeColumnProperty(c *ColumnSpec, prop string) error {
+	prop = strings.ToUpper(strings.TrimSpace(prop))
+	var field **string
+	switch prop {
+	case "DEFAULT":
+		field = &c.Default
+	case "MATERIALIZED":
+		field = &c.Materialized
+	case "EPHEMERAL":
+		field = &c.Ephemeral
+	case "ALIAS":
+		field = &c.Alias
+	case "COMMENT":
+		field = &c.Comment
+	case "CODEC":
+		field = &c.Codec
+	case "TTL":
+		field = &c.TTL
+	default:
+		return fmt.Errorf("MODIFY COLUMN %s REMOVE %s: not supported", c.Name, prop)
+	}
+	if *field == nil {
+		return fmt.Errorf("MODIFY COLUMN %s REMOVE %s: column has no %s", c.Name, prop, prop)
+	}
+	*field = nil
+	return nil
 }

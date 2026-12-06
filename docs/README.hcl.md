@@ -994,6 +994,13 @@ hclexp diff -left ./schema -right /tmp/updated.hcl -sql
   `MODIFY/REMOVE TTL`, `MODIFY/RESET SETTING` — edits the matching `table` block.
   `RENAME COLUMN` records [`renamed_from`](#column) so a later diff emits
   `RENAME COLUMN` rather than drop + add.
+  `MODIFY COLUMN x T …` follows ClickHouse: the type is replaced, and the
+  default-kind (`default`/`materialized`/`ephemeral`/`alias`), `comment`,
+  `codec` and `ttl` are replaced when the clause sets them and **kept**
+  otherwise. `MODIFY COLUMN x REMOVE DEFAULT|MATERIALIZED|EPHEMERAL|ALIAS|COMMENT|CODEC|TTL`
+  clears the field (an error if the column lacks it, as in ClickHouse;
+  `REMOVE SETTINGS` is unsupported). A type-less `MODIFY COLUMN x CODEC(…)` is
+  rejected — the SQL parser cannot read it — so repeat the current type.
 - `ALTER TABLE <mv> MODIFY QUERY …` — replaces a materialized view's `query`.
 - `DROP TABLE | VIEW | DICTIONARY | DATABASE` — removes the object (`IF EXISTS`
   makes a missing target a no-op).

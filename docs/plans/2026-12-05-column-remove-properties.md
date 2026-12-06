@@ -39,10 +39,29 @@ each safe modify:
 
 Column name is `New.Name` (after any RENAME COLUMN earlier in the same ALTER).
 
-## Out of scope
+## sql2hcl (same PR)
 
-`sql2hcl` still rejects `MODIFY COLUMN … REMOVE …` as "not a representable
-declarative change"; it now is (clear the field). Separate follow-up.
+`sql2hcl` modelled `MODIFY COLUMN x T` as a wholesale column replacement —
+the mirror of the sqlgen bug: it dropped properties ClickHouse keeps, so the
+emitted HCL diverged from the cluster. Verified live which properties survive:
+type, the default-kind slot (DEFAULT/MATERIALIZED/EPHEMERAL/ALIAS — one slot,
+`MODIFY … DEFAULT` replaces a MATERIALIZED), COMMENT, CODEC, TTL are each
+replaced when specified and kept otherwise.
+
+- `mergeModifiedColumn`: apply that rule (explicit type also clears
+  `nullable`).
+- `MODIFY COLUMN x REMOVE <prop>`: clear the field instead of erroring;
+  error when absent (ClickHouse does too); `REMOVE SETTINGS` unsupported.
+- The SQL parser cannot read a type-less `MODIFY COLUMN x CODEC(…)` (valid
+  ClickHouse): `DEFAULT`/`COMMENT` forms fail to parse, and `CODEC(…)` /
+  `EPHEMERAL` are silently read as the *type*. Rejected with a clear error.
+  Upstream parser issue.
+- Round-trip test: sqlgen DDL replayed through sql2hcl reproduces the target.
+
+## Found, not fixed here
+
+`columnFromAST` ignores `ColumnDef.IsEphemeral`/`EphemeralExpr`: introspection
+records an `EPHEMERAL` column as a plain one. Separate fix.
 
 ## Status
 
@@ -54,5 +73,8 @@ Implemented.
   MODIFY + REMOVE; DEFAULT → plain ⇒ REMOVE DEFAULT; changed (not removed)
   codec ⇒ MODIFY only; MATERIALIZED → plain stays unsafe; renamed column uses
   the new name.
+- unit (sql2hcl): keep-omitted, replace-specified, slot replacement, nullable,
+  type-less rejection, each REMOVE + absent-property error, IF EXISTS;
+  sqlgen → sql2hcl round trip.
 - live: column with all four properties, desired schema without them, apply the
   generated ALTER, re-introspect ⇒ no diff (converges).

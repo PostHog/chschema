@@ -239,7 +239,9 @@ The `justfile` has the full recipe list.
   reusing the introspection AST builders (`upsertObjectFromStmt`) and the
   `ApplySQL` engine in `internal/loader/hcl/sql_edit.go`
 - ✅ `CREATE TABLE/MV/VIEW/DICTIONARY` (add or replace by name); `ALTER TABLE`
-  add/drop/modify/rename column, add/drop index, modify/remove TTL,
+  add/drop/modify/rename column (`MODIFY COLUMN` keeps omitted properties and
+  supports `REMOVE <prop>`, matching ClickHouse and sqlgen; type-less form
+  rejected — parser limitation), add/drop index, modify/remove TTL,
   modify/reset setting; `ALTER TABLE <mv> MODIFY QUERY`; `DROP …`; `RENAME TABLE`
 - ✅ `-left` (layer stack: dirs or `.hcl` files), `-in` (file/stdin), `-out` (stdout/file/dir),
   `-database` (default DB for unqualified names), `-allow-raw` (capture
